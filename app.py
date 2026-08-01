@@ -6,7 +6,7 @@ from flask import Flask, render_template, request, jsonify
 
 app = Flask(__name__)
 
-# Model features as defined in your XGBoost model metadata
+# Feature list matching model schema
 FEATURE_NAMES = [
     'loan_id',
     'no_of_dependents',
@@ -22,21 +22,21 @@ FEATURE_NAMES = [
     'bank_asset_value'
 ]
 
-# Ensure correct path standard across local and Render environments
+# Get absolute path to model file
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(BASE_DIR, 'xgb_model.pkl')
 
-# Load trained XGBoost model
+# Load trained XGBoost model safely
 model = None
-if os.path.exists(MODEL_PATH):
-    try:
+try:
+    if os.path.exists(MODEL_PATH):
         with open(MODEL_PATH, 'rb') as f:
             model = pickle.load(f)
-        print("Model loaded successfully.")
-    except Exception as e:
-        print(f"Error loading model: {e}")
-else:
-    print(f"Warning: '{MODEL_PATH}' not found at path {MODEL_PATH}")
+        print("[INFO] Model successfully loaded.")
+    else:
+        print(f"[WARNING] Model file not found at: {MODEL_PATH}")
+except Exception as e:
+    print(f"[ERROR] Failed to load model: {e}")
 
 
 @app.route('/', methods=['GET'])
@@ -47,34 +47,32 @@ def index():
 @app.route('/predict', methods=['POST'])
 def predict():
     if model is None:
-        return jsonify({'error': 'Model file not loaded on server.'}), 500
+        return jsonify({'error': 'XGBoost model is not loaded on server.'}), 500
 
     try:
-        # Extract inputs from request form
         input_data = []
         feature_values = {}
-        
+
         for feature in FEATURE_NAMES:
             val = request.form.get(feature, 0)
             val_float = float(val) if val != '' else 0.0
             input_data.append(val_float)
             feature_values[feature] = val_float
 
-        # Convert to DataFrame matching model input format
+        # Convert input data to DataFrame
         df_input = pd.DataFrame([input_data], columns=FEATURE_NAMES)
-        
-        # Make Prediction
+
+        # Make prediction
         prediction = int(model.predict(df_input)[0])
         probabilities = model.predict_proba(df_input)[0].tolist()
 
-        # Extract feature importances safely
+        # Extract feature importances
         try:
             importances = model.feature_importances_.tolist()
         except AttributeError:
-            importances = [1 / len(FEATURE_NAMES)] * len(FEATURE_NAMES)
+            importances = [1.0 / len(FEATURE_NAMES)] * len(FEATURE_NAMES)
 
-        # Build response JSON
-        response = {
+        response_payload = {
             'status': 'success',
             'prediction': prediction,
             'result_text': 'Loan Approved' if prediction == 1 else 'Loan Rejected',
@@ -85,13 +83,13 @@ def predict():
             'feature_importances': dict(zip(FEATURE_NAMES, importances)),
             'user_inputs': feature_values
         }
-        return jsonify(response)
+
+        return jsonify(response_payload)
 
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
 
 if __name__ == '__main__':
-    # Bind to PORT provided by Render environment, default to 5000 locally
     port = int(os.environ.get('PORT', 5000))
     app.run(host='0.0.0.0', port=port)
