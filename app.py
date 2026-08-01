@@ -22,7 +22,9 @@ FEATURE_NAMES = [
     'bank_asset_value'
 ]
 
-MODEL_PATH = 'xgb_model.pkl'
+# Ensure correct path standard across local and Render environments
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_PATH = os.path.join(BASE_DIR, 'xgb_model.pkl')
 
 # Load trained XGBoost model
 model = None
@@ -34,7 +36,7 @@ if os.path.exists(MODEL_PATH):
     except Exception as e:
         print(f"Error loading model: {e}")
 else:
-    print(f"Warning: '{MODEL_PATH}' not found in the current directory.")
+    print(f"Warning: '{MODEL_PATH}' not found at path {MODEL_PATH}")
 
 
 @app.route('/', methods=['GET'])
@@ -65,13 +67,13 @@ def predict():
         prediction = int(model.predict(df_input)[0])
         probabilities = model.predict_proba(df_input)[0].tolist()
 
-        # Generate feature importance data for visualization
+        # Extract feature importances safely
         try:
             importances = model.feature_importances_.tolist()
         except AttributeError:
             importances = [1 / len(FEATURE_NAMES)] * len(FEATURE_NAMES)
 
-        # Prepare payload for response and interactive charts
+        # Build response JSON
         response = {
             'status': 'success',
             'prediction': prediction,
@@ -90,4 +92,6 @@ def predict():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # Bind to PORT provided by Render environment, default to 5000 locally
+    port = int(os.environ.get('PORT', 5000))
+    app.run(host='0.0.0.0', port=port)
